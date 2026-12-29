@@ -175,7 +175,7 @@ gh repo create my-project --public
 gh repo create my-project --private --clone
 
 # 현재 디렉토리를 저장소로
-gh repo create --source=.
+gh repo create --source=. --private
 ```
 
 ### 클론 / 포크
@@ -428,7 +428,7 @@ gh config list                       # 현재 설정 확인
 ```bash
 # 별칭 등록
 gh alias set pv 'pr view'
-gh alias set co 'pr checkout'
+# co는 pr checkout의 기본 별칭이라 등록하지 않아도 된다
 
 # 복잡한 별칭
 gh alias set bugs 'issue list --label=bug'
@@ -456,7 +456,7 @@ gh의 기능을 확장하는 커뮤니티 플러그인이다.
 
 ```bash
 # 확장 검색 / 설치
-gh extension browse                  # 브라우저에서 탐색
+gh extension browse                  # 터미널 UI에서 탐색
 gh extension search <query>          # 확장 검색
 gh extension install <repo>          # 설치
 
@@ -468,7 +468,6 @@ gh extension remove <name>           # 제거
 
 유용한 확장 예시:
 - `gh-dash` - 터미널 대시보드
-- `gh-copilot` - Copilot CLI
 - `gh-poi` - 머지된 로컬 브랜치 정리
 
 ---

@@ -9,6 +9,12 @@ LOCAL="$SCRIPT_DIR/config.local"
 TARGET_DIR="$HOME/.ssh"
 TARGET="$TARGET_DIR/config"
 
+if [[ ! -f "$COMMON" ]]; then
+  echo "❌ Missing common config: $COMMON"
+  echo "   cp $SCRIPT_DIR/config.common.example $COMMON"
+  exit 1
+fi
+
 mkdir -p "$TARGET_DIR"
 chmod 700 "$TARGET_DIR"
 
@@ -17,11 +23,6 @@ timestamp="$(date +%Y%m%d-%H%M%S)"
 if [[ -f "$TARGET" ]]; then
   cp "$TARGET" "$TARGET.bak.$timestamp"
   echo "✅ Backup: $TARGET.bak.$timestamp"
-fi
-
-if [[ ! -f "$COMMON" ]]; then
-  echo "❌ Missing common config: $COMMON"
-  exit 1
 fi
 
 tmp="$(mktemp)"
@@ -33,15 +34,20 @@ tmp="$(mktemp)"
   echo "# Generated at: $timestamp"
   echo "# ========================================="
   echo
-  cat "$COMMON"
-  echo
+  # ssh는 먼저 나온 값을 쓰므로 local을 앞에 둔다
   if [[ -f "$LOCAL" ]]; then
     echo "# -------- LOCAL OVERRIDES --------"
     cat "$LOCAL"
     echo
+    echo "# -------- COMMON --------"
+    echo "Host *"
   fi
+  cat "$COMMON"
+  echo
 } > "$tmp"
 
-mv "$tmp" "$TARGET"
+# mv로 바꾸면 심볼릭 링크가 사라지므로 내용만 다시 쓴다
+cat "$tmp" > "$TARGET"
+rm -f "$tmp"
 chmod 600 "$TARGET"
 echo "✅ Synced to $TARGET"

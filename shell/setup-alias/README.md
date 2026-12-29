@@ -8,6 +8,9 @@
 source <(curl -fsSL https://handy.jeongph.dev/setup-alias)
 ```
 
+> macOS 기본 bash(3.2)에서는 `source <(...)`가 아무 일도 하지 않는다. zsh나 bash 4 이상에서 실행한다. bash 3.2라면 파일로 받아 실행한다:
+> `curl -fsSL https://handy.jeongph.dev/setup-alias -o setup-alias.sh && bash setup-alias.sh`
+
 체크박스 UI에서 원하는 alias를 선택한 뒤 Enter로 적용
 
 이후 업데이트는 `alias-fetch`로 실행
@@ -119,7 +122,7 @@ alias c='claude'
 | Alias | 명령어 |
 |-------|--------|
 | `h` | `history` |
-| `ports` | `ss -tulanp` |
+| `ports` | `ss -tulanp` (macOS는 `lsof -nP -i`) |
 | `myip` | `curl -s ifconfig.me` |
 
 ### Directory

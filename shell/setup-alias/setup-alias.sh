@@ -34,6 +34,13 @@ ALWAYS_ALIASES=(
     'alias-list|sed -n "/^# >>>/,/^# <<</{ /^alias /p; }" "$HOME/.$(basename $SHELL)rc" 2>/dev/null'
 )
 
+# ss는 Linux에만 있다
+if [ "$(uname -s)" = "Darwin" ]; then
+    PORTS_COMMAND="lsof -nP -i"
+else
+    PORTS_COMMAND="ss -tulanp"
+fi
+
 # 카테고리|이름|값
 ALIAS_ENTRIES=(
     "Claude Code|c|claude"
@@ -56,7 +63,7 @@ ALIAS_ENTRIES=(
     "Docker|dc|docker compose"
     "Docker|dps|docker ps"
     "System|h|history"
-    "System|ports|ss -tulanp"
+    "System|ports|$PORTS_COMMAND"
     "System|myip|curl -s ifconfig.me"
     "Directory|ll|ls -lF"
     "Directory|la|ls -alF"
@@ -113,14 +120,43 @@ block_exists() {
     return 1
 }
 
-get_block_content() {
-    local rc_file="$1"
+# 단일 마커쌍의 짝이 맞는지 확인
+marker_pair_ok() {
+    awk -v b="$2" -v e="$3" '
+        index($0, b) { if (open) bad = 1; open = 1 }
+        index($0, e) { if (!open) bad = 1; open = 0 }
+        END { exit (bad || open) }' "$1"
+}
+
+# 마커의 짝이 맞지 않으면 블록의 범위를 알 수 없어, 지울 때 블록 밖의 내용까지 사라진다
+check_markers() {
+    local rc_file="$1" i ok=true
+    marker_pair_ok "$rc_file" "$MARKER_BEGIN" "$MARKER_END" || ok=false
+    for ((i=0; i<${#LEGACY_MARKER_BEGIN[@]}; i++)); do
+        marker_pair_ok "$rc_file" "${LEGACY_MARKER_BEGIN[$i]}" "${LEGACY_MARKER_END[$i]}" || ok=false
+    done
+    [ "$ok" = true ] && return 0
+    echo -e "${RED}${rc_file}의 alias 블록에 시작(>>>)이나 끝(<<<) 마커가 빠져 있어 아무것도 바꾸지 않았습니다.${NC}" >&2
+    echo "마커를 되살리거나 블록을 직접 지운 뒤 다시 실행하세요." >&2
+    return 1
+}
+
+print_marker_block() {
+    local rc_file="$1" begin="$2" end="$3"
     local start_line end_line
-    start_line=$(grep -Fn "$MARKER_BEGIN" "$rc_file" 2>/dev/null | head -1 | cut -d: -f1)
-    [ -z "$start_line" ] && return
-    end_line=$(grep -Fn "$MARKER_END" "$rc_file" 2>/dev/null | head -1 | cut -d: -f1)
-    [ -z "$end_line" ] && return
+    start_line=$(grep -Fn "$begin" "$rc_file" 2>/dev/null | head -1 | cut -d: -f1)
+    [ -z "$start_line" ] && return 0
+    end_line=$(grep -Fn "$end" "$rc_file" 2>/dev/null | head -1 | cut -d: -f1)
+    [ -z "$end_line" ] && return 0
     sed -n "${start_line},${end_line}p" "$rc_file"
+}
+
+get_block_content() {
+    local rc_file="$1" i
+    print_marker_block "$rc_file" "$MARKER_BEGIN" "$MARKER_END"
+    for ((i=0; i<${#LEGACY_MARKER_BEGIN[@]}; i++)); do
+        print_marker_block "$rc_file" "${LEGACY_MARKER_BEGIN[$i]}" "${LEGACY_MARKER_END[$i]}"
+    done
 }
 
 # 단일 마커쌍 블록 제거 (마커 앞 빈 줄 포함)
@@ -137,19 +173,27 @@ remove_marker_block() {
         prev_line=$(sed -n "$((start_line - 1))p" "$rc_file")
         [ -z "$prev_line" ] && start_line=$((start_line - 1))
     fi
-    sed "${start_line},${end_line}d" "$rc_file" > "${rc_file}.tmp.$$" && mv "${rc_file}.tmp.$$" "$rc_file"
+    # mv로 바꾸면 심볼릭 링크와 파일 권한이 사라지므로 내용만 다시 쓴다
+    local tmp
+    tmp=$(mktemp) || return 1
+    sed "${start_line},${end_line}d" "$rc_file" >| "$tmp" && cat "$tmp" >| "$rc_file" || return 1
+    rm -f "$tmp"
 }
 
 remove_block() {
     local rc_file="$1"
     # 신 마커 블록 제거
-    remove_marker_block "$rc_file" "$MARKER_BEGIN" "$MARKER_END"
+    remove_marker_block "$rc_file" "$MARKER_BEGIN" "$MARKER_END" || return 1
     # 레거시 마커 블록도 제거 (구 URL → 신 URL 자동 마이그레이션)
     # 인덱스 순회는 C-style로 한다. zsh는 bash의 ${!arr[@]}를 지원하지 않아 bad substitution이 난다
     local i
     for ((i=0; i<${#LEGACY_MARKER_BEGIN[@]}; i++)); do
-        remove_marker_block "$rc_file" "${LEGACY_MARKER_BEGIN[$i]}" "${LEGACY_MARKER_END[$i]}"
+        remove_marker_block "$rc_file" "${LEGACY_MARKER_BEGIN[$i]}" "${LEGACY_MARKER_END[$i]}" || return 1
     done
+}
+
+write_failed() {
+    echo -e "${RED}$1 파일에 쓰지 못했습니다. 권한을 확인하세요.${NC}" >&2
 }
 
 # 블록 캐시에서 특정 alias 값 추출
@@ -183,7 +227,10 @@ read_key() {
         if [ -n "$ZSH_VERSION" ]; then
             read -rsk2 -t 0.1 key < /dev/tty 2>/dev/null || key=""
         else
-            read -rsn2 -t 0.1 key < /dev/tty 2>/dev/null || key=""
+            # bash 3.2(macOS 기본)는 1초보다 짧은 대기 시간을 받지 않는다
+            local wait=0.1
+            [ "${BASH_VERSINFO[0]}" -lt 4 ] && wait=1
+            read -rsn2 -t "$wait" key < /dev/tty 2>/dev/null || key=""
         fi
         case "$key" in
             '[A') echo "UP" ;;
@@ -322,13 +369,16 @@ select_aliases() {
 
     # 대체 화면 진입 + 커서 숨기기
     printf '\033[?1049h\033[?25l' > /dev/tty
-    trap 'printf "\033[?25h\033[?1049l" > /dev/tty; return 1' INT
+    # bash 3.2는 trap 안의 return 값을 호출한 쪽에 전하지 않으므로, 표시만 남기고 반복문에서 끝낸다
+    local cancelled=0
+    trap 'cancelled=1' INT
 
     draw_screen
 
     while true; do
         local key
         key=$(read_key)
+        [ "$cancelled" = 1 ] && key="QUIT"
 
         case "$key" in
             UP)    [[ $cursor -gt 0 ]] && cursor=$((cursor - 1)) ;;
@@ -338,6 +388,7 @@ select_aliases() {
             NONE)  for ((i=0; i<count; i++)); do selected[$i]=0; done ;;
             ENTER) break ;;
             QUIT)
+                trap - INT
                 printf '\033[?25h\033[?1049l' > /dev/tty
                 echo -e "${YELLOW}취소되었습니다.${NC}" > /dev/tty
                 return 1
@@ -347,6 +398,7 @@ select_aliases() {
         draw_screen
     done
 
+    trap - INT
     printf '\033[?25h\033[?1049l' > /dev/tty
     return 0
 }
@@ -436,7 +488,7 @@ main() {
         esac
     done
 
-    if [ "$select_all" = false ] && [ "$remove_mode" = false ] && ! [ -c /dev/tty ]; then
+    if [ "$select_all" = false ] && [ "$remove_mode" = false ] && ! (: < /dev/tty) 2>/dev/null; then
         echo -e "${YELLOW}대화형 터미널이 아닙니다. 전체 alias를 추가합니다.${NC}"
         select_all=true
     fi
@@ -444,12 +496,12 @@ main() {
     # RC 파일 결정
     local rc_file=""
     if [ "$interactive" = true ]; then
-        rc_file=$(select_rc_file)
+        rc_file=$(select_rc_file) || return 1
     else
         rc_file=$(detect_rc_file)
         if [ -z "$rc_file" ]; then
             echo -e "${YELLOW}셸을 자동 감지할 수 없습니다. 대화형 모드로 전환합니다.${NC}"
-            rc_file=$(select_rc_file)
+            rc_file=$(select_rc_file) || return 1
         fi
     fi
 
@@ -459,8 +511,10 @@ main() {
             return 0
         fi
         echo -e "${YELLOW}$rc_file 파일이 없습니다. 새로 생성합니다.${NC}"
-        touch "$rc_file"
+        touch "$rc_file" || return 1
     fi
+
+    check_markers "$rc_file" || return 1
 
     # ── 제거 모드 ──
     if [ "$remove_mode" = true ]; then
@@ -484,6 +538,10 @@ main() {
         echo ""
         echo "================================"
         echo ""
+        if ! (: < /dev/tty) 2>/dev/null; then
+            echo "터미널이 없어 확인받을 수 없으므로 제거하지 않았습니다." >&2
+            return 1
+        fi
         printf "제거하시겠습니까? (y/N): " > /dev/tty
         read confirm < /dev/tty
 
@@ -492,7 +550,7 @@ main() {
             return 0
         fi
 
-        remove_block "$rc_file"
+        remove_block "$rc_file" || { write_failed "$rc_file"; return 1; }
 
         # 현재 셸에서 alias 해제 (source 실행 시)
         if [[ "${BASH_SOURCE[0]}" != "${0}" ]] 2>/dev/null || [ -n "$ZSH_EVAL_CONTEXT" ]; then
@@ -579,7 +637,7 @@ main() {
     done
 
     # 블록 교체: 기존 제거 → 새로 작성
-    remove_block "$rc_file"
+    remove_block "$rc_file" || { write_failed "$rc_file"; return 1; }
     {
         echo ""
         echo "$MARKER_BEGIN"
@@ -597,7 +655,7 @@ main() {
             echo "alias ${alias_name}='${alias_value}'"
         done
         echo "$MARKER_END"
-    } >> "$rc_file"
+    } >> "$rc_file" || { write_failed "$rc_file"; return 1; }
 
     # 제거된 alias는 현재 셸에서 해제
     if [ "$removed" -gt 0 ]; then
