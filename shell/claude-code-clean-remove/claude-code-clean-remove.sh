@@ -74,7 +74,8 @@ fi
 human_size() {
     local p="$1"
     { [ -e "$p" ] || [ -L "$p" ]; } || { echo "-"; return; }
-    du -sh "$p" 2>/dev/null | awk '{print $1}'
+    # 읽을 수 없는 항목이 있으면 du가 실패한다. 용량 표시 때문에 제거를 멈추지 않는다
+    { du -sh "$p" 2>/dev/null || true; } | awk '{print $1}'
 }
 
 rm_path() {
@@ -130,7 +131,7 @@ confirm() {
 
 # ── 모드 결정 ──
 if [ -z "$MODE" ]; then
-    if [ -c /dev/tty ]; then
+    if (: < /dev/tty) 2>/dev/null; then
         choose_mode
     else
         MODE="binary"   # 비대화형이면 안전하게 바이너리만

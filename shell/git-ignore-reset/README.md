@@ -21,5 +21,6 @@ bash shell/git-ignore-reset/git-ignore-reset.sh
 
 ## 주의
 
+- 하위 디렉토리에서 실행해도 저장소 전체에 적용한다
 - working tree의 실제 파일은 지워지지 않는다 (인덱스만 갱신)
 - 커밋 후 `git push`는 수동으로 한다 (스크립트는 push하지 않음)

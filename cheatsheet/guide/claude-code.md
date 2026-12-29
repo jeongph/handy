@@ -44,11 +44,11 @@ Enterprise > CLI > Local Project > Shared Project > User > Defaults
 
 - `CLAUDE.md` 파일 내에서 `@path/to/file` 구문으로 다른 파일을 import할 수 있다.
 - 상대 경로는 import 구문이 있는 파일을 기준으로 해석된다.
-- 최대 **5단계 깊이**까지 재귀적으로 import할 수 있다.
+- 최대 **4단계 깊이**까지 재귀적으로 import할 수 있다.
 
 ### CLAUDE.local.md
 
-- `CLAUDE.local.md`는 자동으로 `.gitignore`에 추가된다.
+- `CLAUDE.local.md`는 직접 `.gitignore`에 추가해야 한다.
 - 버전 관리에 포함하지 않을 개인 설정에 적합하다.
 
 ### 참고 자료

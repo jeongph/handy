@@ -319,6 +319,8 @@ tmux에서 텍스트를 복사하려면 **복사 모드**에 진입해야 합니
 
 ### 복사 모드에서 이동
 
+아래 두 표의 키는 vi 모드 기준이다. 기본은 emacs 모드이고, `VISUAL`이나 `EDITOR`에 `vi`가 들어 있으면 vi 모드가 된다.
+
 | 키 | 설명 |
 |----|------|
 | `방향키` | 커서 이동 |
@@ -461,30 +463,29 @@ tmux new -s backend -c ~/projects/backend
 SESSION="dev"
 
 # 기존 세션이 있으면 연결
-tmux has-session -t $SESSION 2>/dev/null
+tmux has-session -t "=$SESSION" 2>/dev/null
 if [ $? == 0 ]; then
-    tmux attach -t $SESSION
+    tmux attach -t "=$SESSION"
     exit 0
 fi
 
 # 새 세션 생성
-tmux new-session -d -s $SESSION -c ~/projects/myapp
+tmux new-session -d -s $SESSION -n 'editor' -c ~/projects/myapp
 
 # 첫 번째 윈도우: 에디터
-tmux rename-window -t $SESSION:1 'editor'
-tmux send-keys -t $SESSION:1 'nvim .' C-m
+tmux send-keys -t $SESSION:editor 'nvim .' C-m
 
 # 두 번째 윈도우: 서버
 tmux new-window -t $SESSION -n 'server'
-tmux send-keys -t $SESSION:2 'npm run dev' C-m
+tmux send-keys -t $SESSION:server 'npm run dev' C-m
 
 # 세 번째 윈도우: Git
 tmux new-window -t $SESSION -n 'git'
-tmux send-keys -t $SESSION:3 'git status' C-m
+tmux send-keys -t $SESSION:git 'git status' C-m
 
 # 첫 번째 윈도우로 이동 후 세션 연결
-tmux select-window -t $SESSION:1
-tmux attach -t $SESSION
+tmux select-window -t $SESSION:editor
+tmux attach -t "=$SESSION"
 ```
 
 ### 3. SSH 연결 유지
